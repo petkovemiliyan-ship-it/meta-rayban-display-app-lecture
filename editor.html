@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="bg">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Генератор на slides.json</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        font-family:
+          system-ui,
+          -apple-system,
+          sans-serif;
+        background: #121212;
+        color: #f1f1f1;
+        max-width: 920px;
+        margin: 0 auto;
+        padding: 24px;
+        line-height: 1.5;
+      }
+      h1 {
+        margin-bottom: 6px;
+        font-size: 1.6rem;
+      }
+      .hint {
+        color: #aaa;
+        margin-bottom: 16px;
+        font-size: 0.95rem;
+      }
+      .hint code {
+        background: #222;
+        padding: 2px 6px;
+        border-radius: 4px;
+        color: #8ab4f8;
+      }
+      textarea {
+        width: 100%;
+        min-height: 280px;
+        background: #1e1e1e;
+        color: #fff;
+        border: 1px solid #3a3a3a;
+        border-radius: 8px;
+        padding: 14px;
+        font-size: 1rem;
+        font-family: inherit;
+        resize: vertical;
+        margin-bottom: 14px;
+        line-height: 1.5;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 16px;
+        align-items: center;
+      }
+      button {
+        background: #2563eb;
+        color: #fff;
+        border: none;
+        padding: 10px 16px;
+        border-radius: 6px;
+        font-size: 0.95rem;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: #2c2c2c;
+        border: 1px solid #555;
+      }
+      button.success {
+        background: #16a34a;
+      }
+      button:hover {
+        opacity: 0.9;
+      }
+      #count {
+        color: #8ab4f8;
+        font-size: 0.95rem;
+        margin-left: auto;
+      }
+
+      /* Опционален панел за GitHub API */
+      details.github-box {
+        background: #1a1a1a;
+        border: 1px solid #333;
+        border-radius: 8px;
+        padding: 12px 14px;
+        margin-bottom: 18px;
+      }
+      details.github-box summary {
+        cursor: pointer;
+        color: #e2e8f0;
+        font-weight: 500;
+        user-select: none;
+      }
+      .gh-fields {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        margin-top: 12px;
+      }
+      .gh-fields input {
+        padding: 9px 12px;
+        background: #121212;
+        color: #fff;
+        border: 1px solid #444;
+        border-radius: 6px;
+        font-size: 0.95rem;
+      }
+      .gh-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+      }
+      #statusMsg {
+        font-size: 0.9rem;
+        color: #8ab4f8;
+      }
+
+      pre {
+        background: #181818;
+        border: 1px solid #333;
+        border-radius: 8px;
+        padding: 14px;
+        overflow-x: auto;
+        font-size: 0.9rem;
+        color: #c3e88d;
+        white-space: pre-wrap;
+        min-height: 120px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Генератор на слайдове (slides.json)</h1>
+    <p class="hint">
+      Формат: оставете <code>празен ред</code> между слайдовете.
+      <strong>Първият ред</strong> на всеки блок е <strong>заглавието</strong>,
+      а <strong>следващите редове</strong> са <strong>основният текст</strong>.
+    </p>
+
+    <textarea
+      id="inputText"
+      placeholder="
+Заглавие на слайд 1
+Основен текст на слайд 1.
+
+Заглавие на слайд 2
+Основен текст на слайд 2.
+
+Заглавие на слайд 3
+Основен текст на слайд 3."
+    ></textarea>
+
+    <div class="actions">
+      <button id="downloadBtn" type="button">Изтегли slides.json</button>
+      <button id="copyBtn" class="secondary" type="button">Копирай JSON</button>
+      <button id="clearBtn" class="secondary" type="button">Изчисти</button>
+      <span id="count">Слайдове: 0</span>
+    </div>
+
+    <!-- Вариант 1: директно обновяване в GitHub (по избор) -->
+    <details class="github-box">
+      <summary>Директно обновяване в GitHub (по избор)</summary>
+      <div class="gh-fields">
+        <input
+          id="ghToken"
+          type="password"
+          placeholder="GitHub Token (записва се само локално в браузъра)"
+        />
+        <div class="gh-row">
+          <button id="pushBtn" class="success" type="button">
+            Обнови slides.json в GitHub
+          </button>
+          <span id="statusMsg"></span>
+        </div>
+      </div>
+    </details>
+
+    <pre id="output">[]</pre>
+
+    <script>
+      const inputText = document.getElementById("inputText");
+      const output = document.getElementById("output");
+      const countEl = document.getElementById("count");
+      const downloadBtn = document.getElementById("downloadBtn");
+      const copyBtn = document.getElementById("copyBtn");
+      const clearBtn = document.getElementById("clearBtn");
+
+      // Настройки за GitHub API (Вариант 1)
+      const OWNER = "petkovemiliyan-ship-it";
+      const REPO = "meta-rayban-display-app-lecture"; // <-- смени с точното име на твоето repository
+      const FILE_PATH = "slides.json";
+      const BRANCH = "main";
+
+      const ghTokenInput = document.getElementById("ghToken");
+      const pushBtn = document.getElementById("pushBtn");
+      const statusMsg = document.getElementById("statusMsg");
+
+      let currentJson = "[]";
+
+      function generateJson() {
+        const blocks = inputText.value
+          .replace(/\r\n/g, "\n")
+          .split(/\n\s*\n+/)
+          .map((block) => block.trim())
+          .filter((block) => block.length > 0);
+
+        const slides = blocks.map((block) => {
+          const lines = block.split("\n");
+          const title = lines[0].trim();
+          const text = lines.slice(1).join("\n").trim();
+          return { title, text };
+        });
+
+        currentJson = JSON.stringify(slides, null, 2);
+        output.textContent = currentJson;
+        countEl.textContent = `Слайдове: ${slides.length}`;
+      }
+
+      inputText.addEventListener("input", generateJson);
+
+      downloadBtn.addEventListener("click", () => {
+        const blob = new Blob([currentJson], {
+          type: "application/json;charset=utf-8",
+        });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "slides.json";
+        a.click();
+        URL.revokeObjectURL(url);
+      });
+
+      copyBtn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(currentJson);
+          copyBtn.textContent = "Копирано!";
+          setTimeout(() => (copyBtn.textContent = "Копирай JSON"), 1500);
+        } catch {
+          alert(
+            "Не успях да копирам автоматично. Маркирайте JSON кода и натиснете Ctrl+C.",
+          );
+        }
+      });
+
+      clearBtn.addEventListener("click", () => {
+        inputText.value = "";
+        generateJson();
+        statusMsg.textContent = "";
+      });
+
+      // Зарежда запазения токен от локалния браузър
+      ghTokenInput.value = localStorage.getItem("gh_slides_token") || "";
+
+      async function updateGitHubFile() {
+        const token = ghTokenInput.value.trim();
+        if (!token) {
+          statusMsg.textContent = "Въведи GitHub Token!";
+          return;
+        }
+        localStorage.setItem("gh_slides_token", token);
+        statusMsg.textContent = "Обновяване...";
+
+        const apiUrl = `https://api.github.com/repos/${OWNER}/${REPO}/contents/${FILE_PATH}`;
+        const headers = {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github+json",
+        };
+
+        try {
+          let sha = undefined;
+          const getRes = await fetch(`${apiUrl}?ref=${BRANCH}`, { headers });
+          if (getRes.ok) {
+            const fileData = await getRes.json();
+            sha = fileData.sha;
+          }
+
+          const contentBase64 = btoa(unescape(encodeURIComponent(currentJson)));
+
+          const putRes = await fetch(apiUrl, {
+            method: "PUT",
+            headers: { ...headers, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              message: "Обновяване на slides.json през editor.html",
+              content: contentBase64,
+              branch: BRANCH,
+              ...(sha ? { sha } : {}),
+            }),
+          });
+
+          if (!putRes.ok) {
+            const errData = await putRes.json();
+            throw new Error(errData.message || "Грешка при запис в GitHub");
+          }
+
+          statusMsg.textContent =
+            "Успешно обновено! Сайтът ще се презареди до ~1 минута.";
+        } catch (err) {
+          statusMsg.textContent = `Грешка: ${err.message}`;
+        }
+      }
+
+      pushBtn.addEventListener("click", updateGitHubFile);
+    </script>
+  </body>
+</html>
